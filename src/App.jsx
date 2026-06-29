@@ -3,13 +3,19 @@ import Navbar from './components/Navbar';
 import Catalog from './pages/public/Catalog';
 import ProductDetail from './pages/public/ProductDetail';
 
+// Importaciones del Admin
+import AdminLayout from './layouts/AdminLayout';
+import Dashboard from './pages/admin/Dashboard';
+import CategoriesManage from './pages/admin/CategoriesManage';
+import ProductsManage from './pages/admin/ProductsManage';
+import PrintLabels from './pages/admin/PrintLabels';
+
 function App() {
   return (
     <BrowserRouter>
       {/* El Navbar lo sacamos de las rutas para que siempre se vea arriba en la parte pública */}
       <div className="min-h-screen bg-zinc-100 font-sans">
         
-        {/* Usamos un pequeño truco para ocultar el Navbar en el admin */}
         <Routes>
           <Route path="/*" element={<Navbar />} />
           <Route path="/admin/*" element={null} />
@@ -18,14 +24,18 @@ function App() {
         <Routes>
           {/* RUTAS PÚBLICAS (COMPRADORES) */}
           <Route path="/" element={<Catalog />} />
-          <Route path="/producto/:id" element={<ProductDetail />} /> {/* <-- Nueva ruta de detalle */}
+          <Route path="/producto/:id" element={<ProductDetail />} />
 
           {/* RUTAS PRIVADAS (VENDEDORES) */}
-          <Route path="/admin" element={
-            <div className="min-h-screen bg-slate-900 text-white p-8">
-              <h1 className="text-3xl font-bold text-yellow-400">Panel de Administración</h1>
-            </div>
-          } />
+          <Route path="/admin" element={<AdminLayout />}>
+            {/* El index significa que es la ruta por defecto al entrar a /admin */}
+            <Route index element={<Dashboard />} />
+            
+            {/* Aquí agregaremos después las rutas de productos, categorias, etc. */}
+            <Route path="productos" element={<ProductsManage />} />
+            <Route path="categorias" element={<CategoriesManage />} />
+            <Route path="etiquetas" element={<PrintLabels />} />
+          </Route>
         </Routes>
       </div>
     </BrowserRouter>
