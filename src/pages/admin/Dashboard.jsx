@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../config/supabaseClient'; // Asegúrate de que la ruta sea correcta
-import { Package, AlertTriangle, DollarSign, Activity, ArrowRight } from 'lucide-react';
+import { Package, AlertTriangle, DollarSign, Activity, ArrowRight, TrendingUp } from 'lucide-react';
 
 export default function Dashboard() {
   const [stats, setStats] = useState({
@@ -118,7 +118,7 @@ export default function Dashboard() {
         </div>
 
         {/* Tarjeta: Alertas de Stock */}
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex items-center">
+        {/* <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex items-center">
           <div className="p-4 rounded-full bg-red-100 text-red-600 mr-4">
             <AlertTriangle className="w-8 h-8" />
           </div>
@@ -126,7 +126,7 @@ export default function Dashboard() {
             <p className="text-sm font-medium text-gray-500">Bajo Stock (≤ 5)</p>
             <p className="text-3xl font-bold text-gray-900">{stats.bajoStock}</p>
           </div>
-        </div>
+        </div> */}
 
         {/* Tarjeta: Valor Total del Inventario */}
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex items-center">
@@ -146,6 +146,29 @@ export default function Dashboard() {
         </div>
 
       </div>
+
+      {/* --- NUEVA SECCIÓN: Accesos Rápidos --- */}
+      <h2 className="text-xl font-bold text-gray-900 mb-4">Accesos Rápidos</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+
+        {/* Tarjeta para Historial de Ventas */}
+        <Link
+          to="/admin/ventas"
+          className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 hover:shadow-md hover:border-emerald-500 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer group"
+        >
+          <div className="bg-emerald-50 p-4 rounded-full text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white transition-colors duration-300">
+            <TrendingUp size={32} />
+          </div>
+          <h2 className="text-lg font-semibold text-gray-800 text-center">Historial de Ventas</h2>
+          <p className="text-sm text-gray-500 text-center">
+            Analiza tus ingresos y registro de salidas
+          </p>
+        </Link>
+
+        {/* NOTA: En el futuro puedes agregar más tarjetas aquí como "Nuevo Producto" o "Categorías" */}
+
+      </div>
+      {/* ------------------------------------- */}
 
       {/* Sección de Productos Recientes */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">

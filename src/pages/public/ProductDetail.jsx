@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { supabase } from '../../config/supabaseClient';
 import {
   ArrowLeft, Package, Tag, DollarSign, Edit2, Save, X,
-  ShoppingCart, QrCode, CheckCircle
+  ShoppingCart, QrCode, CheckCircle, Loader2
 } from 'lucide-react';
 import PrintLabel from '../admin/PrintLabel'; // Ajusta la ruta de PrintLabel
 
@@ -30,6 +30,7 @@ export default function ProductDetail() {
   const [showSaleModal, setShowSaleModal] = useState(false);
   const [saleData, setSaleData] = useState({ precioVendido: 0, cantidad: 1 });
   const [saleSuccess, setSaleSuccess] = useState(false);
+  const [procesandoVenta, setProcesandoVenta] = useState(false); // NUEVO: Para evitar doble clic
 
   useEffect(() => {
     fetchProducto();
@@ -114,13 +115,37 @@ export default function ProductDetail() {
 
   const handleConfirmSale = async () => {
     try {
+      setProcesandoVenta(true); // Bloqueamos el botón
       const nuevoStock = producto.stock - saleData.cantidad;
 
       if (nuevoStock < 0) {
         alert("No hay suficiente stock para esta venta.");
+        setProcesandoVenta(false);
         return;
       }
 
+      // --- MODIFICACIÓN: GUARDAR EN EL HISTORIAL DE VENTAS ---
+      // 1. Determinar si hubo negociación y calcular el total
+      const fueNegociado = saleData.precioVendido < producto.precio;
+      const tipoVenta = fueNegociado ? 'negociado' : 'original';
+      const ingresoTotal = saleData.precioVendido * saleData.cantidad;
+
+      // 2. Insertar el registro en la tabla 'ventas'
+      const { error: errorVenta } = await supabase
+        .from('ventas')
+        .insert([
+          {
+            producto_id: producto.id,
+            // Agregamos la cantidad al nombre para saber cuántos se llevaron en ese registro
+            nombre_producto: saleData.cantidad > 1 ? `${producto.nombre} (x${saleData.cantidad})` : producto.nombre,
+            precio_venta: ingresoTotal,
+            tipo_venta: tipoVenta
+          }
+        ]);
+
+      if (errorVenta) throw errorVenta;
+
+      // 3. Restar el stock de la tabla 'productos'
       const { error: stockError } = await supabase
         .from('productos')
         .update({ stock: nuevoStock })
@@ -128,15 +153,19 @@ export default function ProductDetail() {
 
       if (stockError) throw stockError;
 
+      // Todo salió bien
       setSaleSuccess(true);
-      fetchProducto();
+      fetchProducto(); // Recargamos para actualizar el stock en pantalla
 
       setTimeout(() => {
         setShowSaleModal(false);
+        setProcesandoVenta(false);
       }, 2000);
 
     } catch (err) {
+      console.error(err);
       alert("Error al registrar la venta: " + err.message);
+      setProcesandoVenta(false);
     }
   };
 
@@ -292,10 +321,10 @@ export default function ProductDetail() {
 
       {/* --- MODAL DE REGISTRO DE VENTA --- */}
       {showSaleModal && user && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 max-w-sm w-full shadow-2xl relative">
 
-            <button onClick={() => setShowSaleModal(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+            <button onClick={() => !procesandoVenta && setShowSaleModal(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
               <X className="w-5 h-5" />
             </button>
 
@@ -311,19 +340,20 @@ export default function ProductDetail() {
                   <ShoppingCart className="w-5 h-5 mr-2 text-blue-600" /> Confirmar Venta
                 </h2>
 
-                <div className="mb-4 bg-gray-50 p-3 rounded text-sm text-gray-700">
+                <div className="mb-4 bg-gray-50 p-3 rounded text-sm text-gray-700 border border-gray-200">
                   <p><strong>Producto:</strong> {producto.nombre}</p>
                   <p><strong>Stock actual:</strong> {producto.stock} unidades</p>
                   <p><strong>Precio base:</strong> ${producto.precio}</p>
                 </div>
 
                 <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Precio Final de Venta ($)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Precio Final (Unidad) $</label>
                   <input
                     type="number"
                     value={saleData.precioVendido}
-                    onChange={(e) => setSaleData({ ...saleData, precioVendido: parseFloat(e.target.value) })}
+                    onChange={(e) => setSaleData({ ...saleData, precioVendido: parseFloat(e.target.value) || 0 })}
                     className="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2 border text-lg"
+                    disabled={procesandoVenta}
                   />
 
                   {/* Lógica para detectar si hubo negociación */}
@@ -349,13 +379,23 @@ export default function ProductDetail() {
                     min="1"
                     max={producto.stock}
                     value={saleData.cantidad}
-                    onChange={(e) => setSaleData({ ...saleData, cantidad: parseInt(e.target.value) })}
+                    onChange={(e) => setSaleData({ ...saleData, cantidad: parseInt(e.target.value) || 1 })}
                     className="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2 border"
+                    disabled={procesandoVenta}
                   />
                 </div>
 
-                <button onClick={handleConfirmSale} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded transition flex justify-center items-center">
-                  <CheckCircle className="w-5 h-5 mr-2" /> Confirmar Venta
+                <button
+                  onClick={handleConfirmSale}
+                  disabled={procesandoVenta}
+                  className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-bold py-3 px-4 rounded transition flex justify-center items-center"
+                >
+                  {procesandoVenta ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
+                  ) : (
+                    <CheckCircle className="w-5 h-5 mr-2" />
+                  )}
+                  {procesandoVenta ? 'Procesando...' : 'Confirmar Venta'}
                 </button>
               </>
             )}

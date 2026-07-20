@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../config/supabaseClient'; // Verifica tu ruta
-import { Upload, Plus, Save, X, CheckCircle, AlertCircle, AlertTriangle } from 'lucide-react';
+// Se añadió Trash2 para el botón de eliminar característica
+import { Upload, Plus, Save, X, CheckCircle, AlertCircle, AlertTriangle, Trash2 } from 'lucide-react';
 
 export default function ProductsManage() {
   const [categorias, setCategorias] = useState([]);
 
-  // 1. Estados para la información básica del producto (Con descripción y sin código de barras)
+  // 1. Estados para la información básica del producto
   const [formData, setFormData] = useState({
     nombre: '',
     descripcion: '',
@@ -14,8 +15,8 @@ export default function ProductsManage() {
     categoria_id: ''
   });
 
-  // 2. Estado EXCLUSIVO para los atributos dinámicos
-  const [atributosDinamicos, setAtributosDinamicos] = useState({});
+  // 2. NUEVO ESTADO: Lista de características estilo Mercado Libre
+  const [caracteristicas, setCaracteristicas] = useState([{ clave: '', valor: '' }]);
 
   // 3. Estado para los archivos de imagen a subir
   const [archivosImagen, setArchivosImagen] = useState([]);
@@ -25,7 +26,7 @@ export default function ProductsManage() {
   const [notificacion, setNotificacion] = useState({
     mostrar: false,
     mensaje: '',
-    tipo: 'success' // 'success' | 'error' | 'warning'
+    tipo: 'success'
   });
 
   useEffect(() => {
@@ -37,40 +38,43 @@ export default function ProductsManage() {
     setCategorias(data || []);
   }
 
-  // Función controladora para lanzar las alertas visuales
   const mostrarNotificacion = (mensaje, tipo = 'success') => {
     setNotificacion({ mostrar: true, mensaje, tipo });
-    // Se oculta automáticamente después de 4 segundos
     setTimeout(() => {
       setNotificacion(prev => ({ ...prev, mostrar: false }));
     }, 4000);
   };
 
-  // Maneja cambios en los campos básicos (nombre, descripción, precio, etc.)
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Cuando cambias de categoría, limpiamos los atributos para cargar los nuevos
   const handleCategoryChange = (e) => {
     setFormData(prev => ({ ...prev, categoria_id: e.target.value }));
-    setAtributosDinamicos({});
   };
 
-  // GUARDA LO QUE ESCRIBES EN LOS INPUTS DINÁMICOS
-  const handleAtributoChange = (nombreAtributo, valor) => {
-    setAtributosDinamicos(prev => ({
-      ...prev,
-      [nombreAtributo]: valor
-    }));
+  // --- NUEVAS FUNCIONES PARA MANEJAR CARACTERÍSTICAS ---
+  const handleCaracteristicaChange = (index, campo, valor) => {
+    const nuevasCaracteristicas = [...caracteristicas];
+    nuevasCaracteristicas[index][campo] = valor;
+    setCaracteristicas(nuevasCaracteristicas);
   };
+
+  const agregarFilaCaracteristica = () => {
+    setCaracteristicas([...caracteristicas, { clave: '', valor: '' }]);
+  };
+
+  const eliminarFilaCaracteristica = (index) => {
+    const nuevasCaracteristicas = caracteristicas.filter((_, i) => i !== index);
+    setCaracteristicas(nuevasCaracteristicas);
+  };
+  // ------------------------------------------------------
 
   const handleImageSelection = (e) => {
     setArchivosImagen(Array.from(e.target.files));
   };
 
-  // Función principal para subir imágenes y guardar producto
   const guardarProducto = async (e) => {
     e.preventDefault();
     if (!formData.categoria_id) {
@@ -80,15 +84,13 @@ export default function ProductsManage() {
 
     setIsSubmitting(true);
 
-    // --- LÍNEAS DE PRUEBA ---
     const { data: sessionData } = await supabase.auth.getSession();
     console.log("Sesión actual:", sessionData.session);
-    // ------------------------
 
     let imageUrls = [];
 
     try {
-      // PASO 1: Subir cada imagen al Bucket de Supabase
+      // PASO 1: Subir cada imagen al Bucket
       for (const file of archivosImagen) {
         const fileExt = file.name.split('.').pop();
         const fileName = `${Date.now()}-${Math.random()}.${fileExt}`;
@@ -99,7 +101,6 @@ export default function ProductsManage() {
 
         if (uploadError) throw uploadError;
 
-        // Obtener el Link Público de la imagen recién subida
         const { data: publicUrlData } = supabase.storage
           .from('productos-imagenes')
           .getPublicUrl(fileName);
@@ -107,7 +108,15 @@ export default function ProductsManage() {
         imageUrls.push(publicUrlData.publicUrl);
       }
 
-      // PASO 2: Guardar todo en la tabla 'productos' (Incluyendo la descripción)
+      // PASO 2: Convertir el arreglo de características a un objeto JSON
+      const atributosJson = caracteristicas.reduce((acc, curr) => {
+        if (curr.clave.trim() !== '' && curr.valor.trim() !== '') {
+          acc[curr.clave.trim()] = curr.valor.trim();
+        }
+        return acc;
+      }, {});
+
+      // PASO 3: Guardar en la base de datos
       const { error: insertError } = await supabase
         .from('productos')
         .insert([{
@@ -117,7 +126,7 @@ export default function ProductsManage() {
           stock: parseInt(formData.stock),
           categoria_id: formData.categoria_id,
           imagenes: imageUrls,
-          atributos_dinamicos: atributosDinamicos
+          atributos_dinamicos: atributosJson // Aquí se envía el JSON limpio
         }]);
 
       if (insertError) throw insertError;
@@ -126,7 +135,7 @@ export default function ProductsManage() {
 
       // Limpiar formulario tras guardar
       setFormData({ nombre: '', descripcion: '', precio: '', stock: '', categoria_id: '' });
-      setAtributosDinamicos({});
+      setCaracteristicas([{ clave: '', valor: '' }]); // Limpiar características
       setArchivosImagen([]);
 
     } catch (error) {
@@ -136,19 +145,6 @@ export default function ProductsManage() {
       setIsSubmitting(false);
     }
   };
-
-  // Lógica para renderizar los atributos de la categoría seleccionada de forma segura
-  const categoriaSeleccionada = antiquities => categorias.find(c => c.id === formData.categoria_id);
-  const catSel = categorias.find(c => c.id === formData.categoria_id);
-  let listaAtributos = [];
-  if (catSel && catSel.atributos_dinamicos) {
-    const rawAttrs = catSel.atributos_dinamicos;
-    listaAtributos = Array.isArray(rawAttrs)
-      ? rawAttrs
-      : typeof rawAttrs === 'string'
-        ? rawAttrs.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim())
-        : [];
-  }
 
   return (
     <div className="max-w-4xl mx-auto bg-white p-8 rounded-xl shadow-sm border border-zinc-200 relative">
@@ -167,6 +163,7 @@ export default function ProductsManage() {
           <span className="pr-2">{notificacion.mensaje}</span>
 
           <button
+            type="button" // Previene que envíe el formulario por error
             onClick={() => setNotificacion(prev => ({ ...prev, mostrar: false }))}
             className="text-zinc-400 hover:text-zinc-600 transition-colors ml-auto"
           >
@@ -205,7 +202,7 @@ export default function ProductsManage() {
 
         <hr className="border-zinc-100" />
 
-        {/* CATEGORÍA Y ATRIBUTOS DINÁMICOS */}
+        {/* CATEGORÍA Y CARACTERÍSTICAS DINÁMICAS */}
         <div>
           <label className="block text-sm font-medium text-zinc-700 mb-1">Categoría</label>
           <select required name="categoria_id" value={formData.categoria_id} onChange={handleCategoryChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none mb-4">
@@ -215,27 +212,45 @@ export default function ProductsManage() {
             ))}
           </select>
 
-          {/* ATRIBUTOS DINÁMICOS */}
-          {listaAtributos.length > 0 && (
-            <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="col-span-full">
-                <h4 className="text-sm font-semibold text-emerald-800">Atributos de esta categoría:</h4>
+          {/* CARACTERÍSTICAS DINÁMICAS ESTILO MERCADO LIBRE */}
+          <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100 mt-4">
+            <h4 className="text-sm font-semibold text-emerald-800 mb-3">Características Adicionales (Opcional)</h4>
+
+            {caracteristicas.map((caracteristica, index) => (
+              <div key={index} className="flex gap-2 mb-2">
+                <input
+                  type="text"
+                  placeholder="Ej. Marca, Voltaje, Talla..."
+                  value={caracteristica.clave}
+                  onChange={(e) => handleCaracteristicaChange(index, 'clave', e.target.value)}
+                  className="flex-1 border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Ej. Truper, 120V, XL..."
+                  value={caracteristica.valor}
+                  onChange={(e) => handleCaracteristicaChange(index, 'valor', e.target.value)}
+                  className="flex-1 border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => eliminarFilaCaracteristica(index)}
+                  className="p-2 text-red-500 hover:bg-red-100 rounded-md transition-colors"
+                  title="Eliminar característica"
+                >
+                  <Trash2 size={18} />
+                </button>
               </div>
-              {listaAtributos.map((attr, index) => (
-                <div key={index}>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1 capitalize">{attr}</label>
-                  <input
-                    type="text"
-                    required
-                    value={atributosDinamicos[attr] || ''}
-                    onChange={(e) => handleAtributoChange(attr, e.target.value)}
-                    placeholder={`Ingresar ${attr}`}
-                    className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
+            ))}
+
+            <button
+              type="button"
+              onClick={agregarFilaCaracteristica}
+              className="mt-2 text-sm text-emerald-700 font-medium hover:text-emerald-800 flex items-center gap-1"
+            >
+              <Plus size={16} /> Agregar otra característica
+            </button>
+          </div>
         </div>
 
         <hr className="border-zinc-100" />
