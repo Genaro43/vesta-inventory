@@ -1,17 +1,21 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../config/supabaseClient';
+// 1. Importamos el contexto de autenticación para saber si es administrador
+import { useAuth } from '../../context/AuthContext'; // Verifica que esta ruta coincida con tu proyecto
 
 export default function Catalog() {
   const [productos, setProductos] = useState([]);
-  const [categorias, setCategorias] = useState([]); // 1. Nuevo estado para las categorías
+  const [categorias, setCategorias] = useState([]);
 
-  // 2. Extraemos parámetros de la URL y la función para actualizarlos
+  // 2. Extraemos el estado del usuario
+  const { user } = useAuth();
+
   const [searchParams, setSearchParams] = useSearchParams();
   const terminoBusqueda = searchParams.get('q');
   const categoriaSeleccionada = searchParams.get('categoria');
 
-  // Efecto para cargar las categorías (se ejecuta solo 1 vez al cargar la página)
+  // Efecto para cargar las categorías
   useEffect(() => {
     async function fetchCategorias() {
       const { data, error } = await supabase.from('categorias').select('*');
@@ -22,7 +26,7 @@ export default function Catalog() {
     fetchCategorias();
   }, []);
 
-  // Efecto para cargar productos (se ejecuta cuando cambia la búsqueda o la categoría)
+  // Efecto para cargar productos
   useEffect(() => {
     async function fetchProductos() {
       let query = supabase.from('productos').select('*');
@@ -32,9 +36,14 @@ export default function Catalog() {
         query = query.ilike('nombre', `%${terminoBusqueda}%`);
       }
 
-      // 3. Si hay una categoría seleccionada, filtramos por su ID
+      // Si hay una categoría seleccionada, filtramos por su ID
       if (categoriaSeleccionada) {
         query = query.eq('categoria_id', categoriaSeleccionada);
+      }
+
+      // 3. NUEVO: Si NO hay usuario (es un comprador), ocultamos los agotados
+      if (!user) {
+        query = query.gt('stock', 0); // gt significa "greater than" (mayor que) cero
       }
 
       const { data, error } = await query;
@@ -46,7 +55,7 @@ export default function Catalog() {
     }
 
     fetchProductos();
-  }, [terminoBusqueda, categoriaSeleccionada]); // Atentos a ambos cambios
+  }, [terminoBusqueda, categoriaSeleccionada, user]); // 4. Agregamos 'user' a las dependencias
 
   // Función para manejar el cambio en el selector de categoría
   const handleCategoriaChange = (e) => {
@@ -54,17 +63,16 @@ export default function Catalog() {
     const nuevosParams = new URLSearchParams(searchParams);
 
     if (nuevaCategoria) {
-      nuevosParams.set('categoria', nuevaCategoria); // Agrega la categoría a la URL
+      nuevosParams.set('categoria', nuevaCategoria);
     } else {
-      nuevosParams.delete('categoria'); // Si elige "Todas", quita el parámetro de la URL
+      nuevosParams.delete('categoria');
     }
 
-    setSearchParams(nuevosParams); // Actualiza la URL sin recargar la página
+    setSearchParams(nuevosParams);
   };
 
   return (
     <main className="max-w-7xl mx-auto p-4 py-8">
-
       {/* Cabecera con Título y Filtro */}
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <h2 className="text-xl font-light text-gray-800">
@@ -74,7 +82,7 @@ export default function Catalog() {
           }
         </h2>
 
-        {/* 4. Nuevo Select para filtrar por categorías */}
+        {/* Select para filtrar por categorías */}
         <div className="flex items-center gap-2">
           <label htmlFor="categoriaFiltro" className="text-sm text-gray-600 font-medium">
             Categoría:

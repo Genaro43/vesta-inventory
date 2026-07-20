@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../config/supabaseClient'; // Verifica tu ruta
-// Se añadió Trash2 para el botón de eliminar característica
-import { Upload, Plus, Save, X, CheckCircle, AlertCircle, AlertTriangle, Trash2 } from 'lucide-react';
+// Cambiamos Upload por Camera para ser más precisos con la acción
+import { Camera, Plus, Save, X, CheckCircle, AlertCircle, AlertTriangle, Trash2 } from 'lucide-react';
 
 export default function ProductsManage() {
   const [categorias, setCategorias] = useState([]);
@@ -15,7 +15,7 @@ export default function ProductsManage() {
     categoria_id: ''
   });
 
-  // 2. NUEVO ESTADO: Lista de características estilo Mercado Libre
+  // 2. Estado: Lista de características estilo Mercado Libre
   const [caracteristicas, setCaracteristicas] = useState([{ clave: '', valor: '' }]);
 
   // 3. Estado para los archivos de imagen a subir
@@ -54,7 +54,7 @@ export default function ProductsManage() {
     setFormData(prev => ({ ...prev, categoria_id: e.target.value }));
   };
 
-  // --- NUEVAS FUNCIONES PARA MANEJAR CARACTERÍSTICAS ---
+  // --- FUNCIONES PARA MANEJAR CARACTERÍSTICAS ---
   const handleCaracteristicaChange = (index, campo, valor) => {
     const nuevasCaracteristicas = [...caracteristicas];
     nuevasCaracteristicas[index][campo] = valor;
@@ -69,11 +69,20 @@ export default function ProductsManage() {
     const nuevasCaracteristicas = caracteristicas.filter((_, i) => i !== index);
     setCaracteristicas(nuevasCaracteristicas);
   };
-  // ------------------------------------------------------
 
+  // --- NUEVAS FUNCIONES PARA CÁMARA Y FOTOS ---
   const handleImageSelection = (e) => {
-    setArchivosImagen(Array.from(e.target.files));
+    // Al usar la cámara, se toman una por una. 
+    // Aquí concatenamos las fotos nuevas con las que ya habíamos tomado antes.
+    const nuevosArchivos = Array.from(e.target.files);
+    setArchivosImagen(prev => [...prev, ...nuevosArchivos]);
   };
+
+  const removerImagen = (indexAEliminar) => {
+    // Permite borrar una foto de la lista antes de subirla
+    setArchivosImagen(prev => prev.filter((_, index) => index !== indexAEliminar));
+  };
+  // ---------------------------------------------
 
   const guardarProducto = async (e) => {
     e.preventDefault();
@@ -126,7 +135,7 @@ export default function ProductsManage() {
           stock: parseInt(formData.stock),
           categoria_id: formData.categoria_id,
           imagenes: imageUrls,
-          atributos_dinamicos: atributosJson // Aquí se envía el JSON limpio
+          atributos_dinamicos: atributosJson
         }]);
 
       if (insertError) throw insertError;
@@ -135,7 +144,7 @@ export default function ProductsManage() {
 
       // Limpiar formulario tras guardar
       setFormData({ nombre: '', descripcion: '', precio: '', stock: '', categoria_id: '' });
-      setCaracteristicas([{ clave: '', valor: '' }]); // Limpiar características
+      setCaracteristicas([{ clave: '', valor: '' }]);
       setArchivosImagen([]);
 
     } catch (error) {
@@ -163,7 +172,7 @@ export default function ProductsManage() {
           <span className="pr-2">{notificacion.mensaje}</span>
 
           <button
-            type="button" // Previene que envíe el formulario por error
+            type="button"
             onClick={() => setNotificacion(prev => ({ ...prev, mostrar: false }))}
             className="text-zinc-400 hover:text-zinc-600 transition-colors ml-auto"
           >
@@ -255,20 +264,43 @@ export default function ProductsManage() {
 
         <hr className="border-zinc-100" />
 
-        {/* SUBIDA DE IMÁGENES */}
+        {/* TOMA / SUBIDA DE FOTOS */}
         <div>
           <label className="block text-sm font-medium text-zinc-700 mb-1 flex items-center gap-2">
-            <Upload className="w-4 h-4" /> Subir Imágenes
+            <Camera className="w-5 h-5 text-emerald-600" /> Tomar Foto(s) del Producto
           </label>
           <input
             type="file"
-            multiple
             accept="image/*"
+            capture="environment" // Atributo mágico para abrir cámara trasera
             onChange={handleImageSelection}
-            className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm text-zinc-600 file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
+            className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm text-zinc-600 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
           />
+
+          {/* Vista previa / Lista de fotos listas para subir */}
           {archivosImagen.length > 0 && (
-            <p className="text-xs text-zinc-500 mt-2">{archivosImagen.length} imagen(es) seleccionada(s)</p>
+            <div className="mt-4 bg-zinc-50 border border-zinc-200 rounded-md p-3">
+              <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
+                {archivosImagen.length} Foto(s) lista(s)
+              </p>
+              <div className="space-y-2">
+                {archivosImagen.map((archivo, index) => (
+                  <div key={index} className="flex justify-between items-center bg-white p-2 border border-zinc-100 rounded shadow-sm">
+                    <span className="text-sm text-zinc-700 truncate w-3/4">
+                      Foto {index + 1} - {(archivo.size / 1024 / 1024).toFixed(2)} MB
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removerImagen(index)}
+                      className="text-red-500 hover:bg-red-50 p-1 rounded transition-colors"
+                      title="Eliminar foto"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
