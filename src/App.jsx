@@ -1,4 +1,10 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+
+// --- NUEVO: Importaciones de Autenticación ---
+import { AuthProvider } from './context/AuthContext';
+import ProtectedRoute from './components/ProtectedRoute';
+import Login from './pages/Login'; // Ajusta la ruta si lo guardaste en otro lado
+
 import Navbar from './components/Navbar';
 import Catalog from './pages/public/Catalog';
 import ProductDetail from './pages/public/ProductDetail';
@@ -12,33 +18,45 @@ import PrintLabels from './pages/admin/PrintLabels';
 
 function App() {
   return (
-    <BrowserRouter>
-      {/* El Navbar lo sacamos de las rutas para que siempre se vea arriba en la parte pública */}
-      <div className="min-h-screen bg-zinc-100 font-sans">
-        
-        <Routes>
-          <Route path="/*" element={<Navbar />} />
-          <Route path="/admin/*" element={null} />
-        </Routes>
+    // 1. Envolvemos toda la aplicación en el AuthProvider para que detecte la sesión
+    <AuthProvider>
+      <BrowserRouter>
+        <div className="min-h-screen bg-zinc-100 font-sans">
 
-        <Routes>
-          {/* RUTAS PÚBLICAS (COMPRADORES) */}
-          <Route path="/" element={<Catalog />} />
-          <Route path="/producto/:id" element={<ProductDetail />} />
+          {/* Mostrar el Navbar solo en la parte pública */}
+          <Routes>
+            <Route path="/*" element={<Navbar />} />
+            <Route path="/admin/*" element={null} />
+            {/* Opcional: Ocultamos el Navbar también en la pantalla de Login */}
+            <Route path="/login" element={null} />
+          </Routes>
 
-          {/* RUTAS PRIVADAS (VENDEDORES) */}
-          <Route path="/admin" element={<AdminLayout />}>
-            {/* El index significa que es la ruta por defecto al entrar a /admin */}
-            <Route index element={<Dashboard />} />
-            
-            {/* Aquí agregaremos después las rutas de productos, categorias, etc. */}
-            <Route path="productos" element={<ProductsManage />} />
-            <Route path="categorias" element={<CategoriesManage />} />
-            <Route path="etiquetas" element={<PrintLabels />} />
-          </Route>
-        </Routes>
-      </div>
-    </BrowserRouter>
+          <Routes>
+            {/* ================= RUTAS PÚBLICAS ================= */}
+            <Route path="/" element={<Catalog />} />
+            <Route path="/producto/:id" element={<ProductDetail />} />
+
+            {/* 2. Agregamos la ruta del Login que conectamos desde el Catálogo */}
+            <Route path="/login" element={<Login />} />
+
+            {/* ================= RUTAS PRIVADAS ================= */}
+            {/* 3. Envolvemos el bloque Admin con ProtectedRoute */}
+            <Route element={<ProtectedRoute />}>
+
+              {/* Todo lo que esté dentro de ProtectedRoute requiere inicio de sesión */}
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="productos" element={<ProductsManage />} />
+                <Route path="categorias" element={<CategoriesManage />} />
+                <Route path="etiquetas" element={<PrintLabels />} />
+              </Route>
+
+            </Route>
+
+          </Routes>
+        </div>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 

@@ -1,19 +1,26 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, Trash2, Tags } from 'lucide-react';
+import { supabase } from '../../config/supabaseClient'; // Verifica que esta ruta siga siendo la correcta para ti
 
 export default function CategoriesManage() {
-  // Estado simulado para nuestras categorías
-  const [categorias, setCategorias] = useState([
-    { id: 1, nombre: 'Electrónica', atributos: ['Marca', 'Garantía', 'Voltaje'] },
-    { id: 2, nombre: 'Ropa', atributos: ['Talla', 'Color', 'Material'] }
-  ]);
-
-  // Estados para el formulario de nueva categoría
+  const [categorias, setCategorias] = useState([]);
   const [nuevaCategoria, setNuevaCategoria] = useState('');
   const [nuevoAtributo, setNuevoAtributo] = useState('');
   const [atributosTemp, setAtributosTemp] = useState([]);
 
-  // Funciones para manejar el formulario
+  useEffect(() => {
+    fetchCategorias();
+  }, []);
+
+  async function fetchCategorias() {
+    const { data, error } = await supabase.from('categorias').select('*');
+    if (error) {
+      console.error("Error al cargar categorías:", error);
+    } else {
+      setCategorias(data || []);
+    }
+  }
+
   const agregarAtributo = () => {
     if (nuevoAtributo.trim() !== '' && !atributosTemp.includes(nuevoAtributo.trim())) {
       setAtributosTemp([...atributosTemp, nuevoAtributo.trim()]);
@@ -21,23 +28,32 @@ export default function CategoriesManage() {
     }
   };
 
-  const guardarCategoria = (e) => {
+  const guardarCategoria = async (e) => {
     e.preventDefault();
     if (nuevaCategoria.trim() === '') return;
 
-    const nueva = {
-      id: Date.now(),
-      nombre: nuevaCategoria,
-      atributos: atributosTemp
-    };
+    // Guardamos la nueva categoría en la BD usando "atributos_dinamicos"
+    const { error } = await supabase
+      .from('categorias')
+      .insert([{
+        nombre: nuevaCategoria,
+        atributos_dinamicos: atributosTemp
+      }]);
 
-    setCategorias([...categorias, nueva]);
-    setNuevaCategoria('');
-    setAtributosTemp([]);
+    if (error) {
+      alert("Error al guardar: " + error.message);
+    } else {
+      setNuevaCategoria('');
+      setAtributosTemp([]);
+      fetchCategorias(); // Recarga la tabla automáticamente al guardar
+    }
   };
 
-  const eliminarCategoria = (id) => {
-    setCategorias(categorias.filter(cat => cat.id !== id));
+  const eliminarCategoria = async (id) => {
+    if (!confirm("¿Estás seguro de eliminar esta categoría?")) return;
+    const { error } = await supabase.from('categorias').delete().eq('id', id);
+    if (error) alert("Error al eliminar: " + error.message);
+    else fetchCategorias(); // Recarga la tabla automáticamente al eliminar
   };
 
   return (
@@ -50,128 +66,102 @@ export default function CategoriesManage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* PANEL IZQUIERDO: Formulario para crear */}
+
+        {/* LADO IZQUIERDO: Formulario */}
         <div className="lg:col-span-1 bg-white p-6 rounded-xl shadow-sm border border-zinc-200 h-fit">
           <h3 className="text-lg font-semibold text-zinc-800 mb-4 flex items-center gap-2">
-            <Plus className="w-5 h-5 text-emerald-600" />
-            Nueva Categoría
+            <Plus className="w-5 h-5 text-emerald-600" /> Nueva Categoría
           </h3>
-          
           <form onSubmit={guardarCategoria}>
             <div className="mb-4">
               <label className="block text-sm font-medium text-zinc-700 mb-1">Nombre de la categoría</label>
-              <input 
-                type="text" 
-                placeholder="Ej. Calzado"
+              <input
+                type="text"
                 value={nuevaCategoria}
                 onChange={(e) => setNuevaCategoria(e.target.value)}
-                className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                placeholder="Ej. Zapatos, Electrónica..."
+                className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               />
             </div>
-
             <div className="mb-4">
-              <label className="block text-sm font-medium text-zinc-700 mb-1">Atributos (Opcional)</label>
-              <div className="flex gap-2 mb-2">
-                <input 
-                  type="text" 
-                  placeholder="Ej. Talla"
+              <label className="block text-sm font-medium text-zinc-700 mb-1">Atributos</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
                   value={nuevoAtributo}
                   onChange={(e) => setNuevoAtributo(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), agregarAtributo())}
-                  className="flex-1 border border-zinc-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  placeholder="Ej. Talla, Color..."
+                  className="flex-1 border border-zinc-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500"
                 />
-                <button 
+                <button
                   type="button"
                   onClick={agregarAtributo}
-                  className="bg-zinc-100 text-zinc-600 px-3 py-2 rounded-md border border-zinc-300 hover:bg-zinc-200 transition-colors text-sm font-medium"
+                  className="bg-zinc-100 px-3 py-2 rounded-md hover:bg-zinc-200 text-sm transition-colors font-medium text-zinc-700"
                 >
                   Añadir
                 </button>
               </div>
-              
-              {/* Chips de atributos temporales */}
-              {atributosTemp.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-3 p-3 bg-zinc-50 rounded-md border border-zinc-200">
-                  {atributosTemp.map((attr, index) => (
-                    <span key={index} className="bg-emerald-100 text-emerald-700 text-xs px-2 py-1 rounded-full flex items-center gap-1 font-medium">
-                      {attr}
-                      <button 
-                        type="button" 
-                        onClick={() => setAtributosTemp(atributosTemp.filter((_, i) => i !== index))}
-                        className="hover:text-emerald-900 ml-1"
-                      >
-                        &times;
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <div className="flex flex-wrap gap-2 mt-3">
+                {atributosTemp.map((attr, index) => (
+                  <span key={index} className="bg-emerald-100 text-emerald-700 text-xs px-2 py-1 rounded-full font-medium">
+                    {attr}
+                  </span>
+                ))}
+              </div>
             </div>
-
-            <button 
-              type="submit" 
-              disabled={!nuevaCategoria.trim()}
-              className="w-full bg-emerald-600 text-white py-2 rounded-md text-sm font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+            <button
+              type="submit"
+              className="w-full bg-emerald-600 text-white py-2 rounded-md hover:bg-emerald-700 transition-colors font-medium mt-2"
             >
               Guardar Categoría
             </button>
           </form>
         </div>
 
-        {/* PANEL DERECHO: Lista de Categorías */}
+        {/* LADO DERECHO: Tabla de Categorías */}
         <div className="lg:col-span-2">
           <div className="bg-white rounded-xl shadow-sm border border-zinc-200 overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-zinc-50 border-b border-zinc-200 text-sm">
+            <table className="w-full text-left">
+              <thead className="bg-zinc-50 border-b">
+                <tr>
                   <th className="px-6 py-4 font-semibold text-zinc-700">Categoría</th>
-                  <th className="px-6 py-4 font-semibold text-zinc-700">Atributos Requeridos</th>
+                  <th className="px-6 py-4 font-semibold text-zinc-700">Atributos</th>
                   <th className="px-6 py-4 font-semibold text-zinc-700 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {categorias.length === 0 ? (
-                  <tr>
-                    <td colSpan="3" className="px-6 py-8 text-center text-zinc-500 text-sm">
-                      No hay categorías registradas aún.
+                {categorias.map((cat) => (
+                  <tr key={cat.id} className="border-b hover:bg-zinc-50 transition-colors">
+                    <td className="px-6 py-4 font-medium text-zinc-900">{cat.nombre}</td>
+
+                    {/* CÓDIGO A PRUEBA DE BALAS PARA EVITAR ERRORES DE LECTURA */}
+                    <td className="px-6 py-4 text-xs text-zinc-600">
+                      {Array.isArray(cat.atributos_dinamicos)
+                        ? cat.atributos_dinamicos.join(', ')
+                        : typeof cat.atributos_dinamicos === 'string'
+                          ? cat.atributos_dinamicos.replace(/[\[\]{}"']/g, '')
+                          : 'Sin atributos'}
+                    </td>
+
+                    <td className="px-6 py-4 text-right">
+                      <button
+                        onClick={() => eliminarCategoria(cat.id)}
+                        className="text-zinc-400 hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50"
+                        title="Eliminar"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </td>
                   </tr>
-                ) : (
-                  categorias.map((cat) => (
-                    <tr key={cat.id} className="border-b border-zinc-100 hover:bg-zinc-50 transition-colors">
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-emerald-50 text-emerald-600 rounded-md">
-                            <Tags className="w-4 h-4" />
-                          </div>
-                          <span className="font-medium text-zinc-900">{cat.nombre}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex flex-wrap gap-1">
-                          {cat.atributos.length > 0 ? (
-                            cat.atributos.map((attr, idx) => (
-                              <span key={idx} className="bg-zinc-100 text-zinc-600 text-xs px-2 py-1 rounded-md border border-zinc-200">
-                                {attr}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-zinc-400 text-xs italic">Sin atributos</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <button 
-                          onClick={() => eliminarCategoria(cat.id)}
-                          className="text-zinc-400 hover:text-red-500 transition-colors p-2"
-                          title="Eliminar"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                ))}
+
+                {/* Mensaje por si no hay categorías registradas */}
+                {categorias.length === 0 && (
+                  <tr>
+                    <td colSpan="3" className="px-6 py-8 text-center text-zinc-500 text-sm">
+                      No hay categorías registradas. Agrega tu primera categoría.
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>

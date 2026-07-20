@@ -1,210 +1,272 @@
-import { useState } from 'react';
-import { Plus, Edit, Trash2, Search, X, Image as ImageIcon } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { supabase } from '../../config/supabaseClient'; // Verifica tu ruta
+import { Upload, Plus, Save, X, CheckCircle, AlertCircle, AlertTriangle } from 'lucide-react';
 
 export default function ProductsManage() {
-  // Datos simulados para las categorías (las que creamos en el paso anterior)
-  const categoriasDisponibles = [
-    { id: 1, nombre: 'Electrónica', atributos: ['Marca', 'Garantía', 'Voltaje'] },
-    { id: 2, nombre: 'Ropa', atributos: ['Talla', 'Color', 'Material'] }
-  ];
+  const [categorias, setCategorias] = useState([]);
 
-  // Estado para la lista de productos
-  const [productos, setProductos] = useState([
-    { id: 1, nombre: 'Laptop HP Pavilion 15"', precio: 12500, stock: 5, categoria: 'Electrónica' },
-    { id: 2, nombre: 'Tenis Deportivos Running', precio: 2300, stock: 0, categoria: 'Ropa' }
-  ]);
-
-  // Estados para el formulario
-  const [mostrarFormulario, setMostrarFormulario] = useState(false);
-  const [categoriaSeleccionada, setCategoriaSeleccionada] = useState(null);
-  
-  // Estado para guardar los datos del nuevo producto
+  // 1. Estados para la información básica del producto (Con descripción y sin código de barras)
   const [formData, setFormData] = useState({
-    nombre: '', descripcion: '', precio: '', stock: '', atributos: {}
+    nombre: '',
+    descripcion: '',
+    precio: '',
+    stock: '',
+    categoria_id: ''
   });
 
-  // Manejar el cambio de categoría en el formulario
-  const handleCategoriaChange = (e) => {
-    const catId = parseInt(e.target.value);
-    const cat = categoriasDisponibles.find(c => c.id === catId);
-    setCategoriaSeleccionada(cat);
-    // Reiniciamos los atributos si cambia de categoría
-    setFormData({ ...formData, atributos: {} });
+  // 2. Estado EXCLUSIVO para los atributos dinámicos
+  const [atributosDinamicos, setAtributosDinamicos] = useState({});
+
+  // 3. Estado para los archivos de imagen a subir
+  const [archivosImagen, setArchivosImagen] = useState([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // 4. Estado para las notificaciones estéticas interactivas
+  const [notificacion, setNotificacion] = useState({
+    mostrar: false,
+    mensaje: '',
+    tipo: 'success' // 'success' | 'error' | 'warning'
+  });
+
+  useEffect(() => {
+    fetchCategorias();
+  }, []);
+
+  async function fetchCategorias() {
+    const { data } = await supabase.from('categorias').select('*');
+    setCategorias(data || []);
+  }
+
+  // Función controladora para lanzar las alertas visuales
+  const mostrarNotificacion = (mensaje, tipo = 'success') => {
+    setNotificacion({ mostrar: true, mensaje, tipo });
+    // Se oculta automáticamente después de 4 segundos
+    setTimeout(() => {
+      setNotificacion(prev => ({ ...prev, mostrar: false }));
+    }, 4000);
   };
 
-  // Manejar el cambio de los atributos dinámicos
-  const handleAtributoChange = (atributo, valor) => {
-    setFormData({
-      ...formData,
-      atributos: { ...formData.atributos, [atributo]: valor }
-    });
+  // Maneja cambios en los campos básicos (nombre, descripción, precio, etc.)
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Guardar producto simulado
-  const guardarProducto = (e) => {
+  // Cuando cambias de categoría, limpiamos los atributos para cargar los nuevos
+  const handleCategoryChange = (e) => {
+    setFormData(prev => ({ ...prev, categoria_id: e.target.value }));
+    setAtributosDinamicos({});
+  };
+
+  // GUARDA LO QUE ESCRIBES EN LOS INPUTS DINÁMICOS
+  const handleAtributoChange = (nombreAtributo, valor) => {
+    setAtributosDinamicos(prev => ({
+      ...prev,
+      [nombreAtributo]: valor
+    }));
+  };
+
+  const handleImageSelection = (e) => {
+    setArchivosImagen(Array.from(e.target.files));
+  };
+
+  // Función principal para subir imágenes y guardar producto
+  const guardarProducto = async (e) => {
     e.preventDefault();
-    const nuevoProducto = {
-      id: Date.now(),
-      nombre: formData.nombre,
-      precio: formData.precio,
-      stock: formData.stock,
-      categoria: categoriaSeleccionada ? categoriaSeleccionada.nombre : 'Sin Categoría'
-    };
-    setProductos([nuevoProducto, ...productos]);
-    setMostrarFormulario(false);
-    setFormData({ nombre: '', descripcion: '', precio: '', stock: '', atributos: {} });
-    setCategoriaSeleccionada(null);
+    if (!formData.categoria_id) {
+      mostrarNotificacion("Por favor, selecciona una categoría primero.", "warning");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    // --- LÍNEAS DE PRUEBA ---
+    const { data: sessionData } = await supabase.auth.getSession();
+    console.log("Sesión actual:", sessionData.session);
+    // ------------------------
+
+    let imageUrls = [];
+
+    try {
+      // PASO 1: Subir cada imagen al Bucket de Supabase
+      for (const file of archivosImagen) {
+        const fileExt = file.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random()}.${fileExt}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('productos-imagenes')
+          .upload(fileName, file);
+
+        if (uploadError) throw uploadError;
+
+        // Obtener el Link Público de la imagen recién subida
+        const { data: publicUrlData } = supabase.storage
+          .from('productos-imagenes')
+          .getPublicUrl(fileName);
+
+        imageUrls.push(publicUrlData.publicUrl);
+      }
+
+      // PASO 2: Guardar todo en la tabla 'productos' (Incluyendo la descripción)
+      const { error: insertError } = await supabase
+        .from('productos')
+        .insert([{
+          nombre: formData.nombre,
+          descripcion: formData.descripcion,
+          precio: parseFloat(formData.precio),
+          stock: parseInt(formData.stock),
+          categoria_id: formData.categoria_id,
+          imagenes: imageUrls,
+          atributos_dinamicos: atributosDinamicos
+        }]);
+
+      if (insertError) throw insertError;
+
+      mostrarNotificacion("¡Producto guardado y registrado con éxito!", "success");
+
+      // Limpiar formulario tras guardar
+      setFormData({ nombre: '', descripcion: '', precio: '', stock: '', categoria_id: '' });
+      setAtributosDinamicos({});
+      setArchivosImagen([]);
+
+    } catch (error) {
+      console.error(error);
+      mostrarNotificacion("Error al guardar el producto: " + error.message, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  // Lógica para renderizar los atributos de la categoría seleccionada de forma segura
+  const categoriaSeleccionada = antiquities => categorias.find(c => c.id === formData.categoria_id);
+  const catSel = categorias.find(c => c.id === formData.categoria_id);
+  let listaAtributos = [];
+  if (catSel && catSel.atributos_dinamicos) {
+    const rawAttrs = catSel.atributos_dinamicos;
+    listaAtributos = Array.isArray(rawAttrs)
+      ? rawAttrs
+      : typeof rawAttrs === 'string'
+        ? rawAttrs.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim())
+        : [];
+  }
 
   return (
-    <div className="relative">
-      {/* CABECERA */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h2 className="text-3xl font-bold text-zinc-900">Catálogo de Productos</h2>
-          <p className="text-zinc-500 mt-1 text-sm">Agrega, edita y gestiona tu inventario.</p>
-        </div>
-        <button 
-          onClick={() => setMostrarFormulario(true)}
-          className="flex items-center justify-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-md font-medium hover:bg-emerald-700 transition-colors"
-        >
-          <Plus className="w-5 h-5" />
-          Nuevo Producto
-        </button>
-      </div>
+    <div className="max-w-4xl mx-auto bg-white p-8 rounded-xl shadow-sm border border-zinc-200 relative">
 
-      {/* BARRA DE BÚSQUEDA (Visual) */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-zinc-200 mb-6 flex gap-4">
-        <div className="flex-1 flex items-center bg-zinc-50 border border-zinc-200 rounded-md px-3 py-2 focus-within:ring-2 focus-within:ring-emerald-500">
-          <Search className="text-zinc-400 w-5 h-5 mr-2" />
-          <input type="text" placeholder="Buscar por nombre, código o categoría..." className="w-full bg-transparent outline-none text-sm text-zinc-700" />
-        </div>
-      </div>
+      {/* --- TOAST / ALERTA FLOTANTE INTERNA Y ESTÉTICA --- */}
+      {notificacion.mostrar && (
+        <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-lg shadow-xl border text-sm font-medium transition-all duration-300 animate-fade-in
+          ${notificacion.tipo === 'success' ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : ''}
+          ${notificacion.tipo === 'error' ? 'bg-red-50 text-red-800 border-red-200' : ''}
+          ${notificacion.tipo === 'warning' ? 'bg-amber-50 text-amber-800 border-amber-200' : ''}
+        `}>
+          {notificacion.tipo === 'success' && <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
+          {notificacion.tipo === 'error' && <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />}
+          {notificacion.tipo === 'warning' && <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />}
 
-      {/* TABLA DE PRODUCTOS (READ & DELETE) */}
-      <div className="bg-white rounded-xl shadow-sm border border-zinc-200 overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-zinc-50 border-b border-zinc-200 text-sm">
-              <th className="px-6 py-4 font-semibold text-zinc-700">Producto</th>
-              <th className="px-6 py-4 font-semibold text-zinc-700">Categoría</th>
-              <th className="px-6 py-4 font-semibold text-zinc-700">Precio</th>
-              <th className="px-6 py-4 font-semibold text-zinc-700">Stock</th>
-              <th className="px-6 py-4 font-semibold text-zinc-700 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {productos.map((prod) => (
-              <tr key={prod.id} className="border-b border-zinc-100 hover:bg-zinc-50 transition-colors">
-                <td className="px-6 py-4 font-medium text-zinc-900">{prod.nombre}</td>
-                <td className="px-6 py-4 text-sm text-zinc-600">{prod.categoria}</td>
-                <td className="px-6 py-4 text-sm font-semibold text-emerald-600">${prod.precio}</td>
-                <td className="px-6 py-4">
-                  <span className={`text-xs font-semibold px-2 py-1 rounded-sm ${prod.stock > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
-                    {prod.stock > 0 ? `${prod.stock} un.` : 'Agotado'}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <button className="text-zinc-400 hover:text-blue-500 transition-colors p-2" title="Editar">
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button 
-                    onClick={() => setProductos(productos.filter(p => p.id !== prod.id))}
-                    className="text-zinc-400 hover:text-red-500 transition-colors p-2" title="Eliminar"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          <span className="pr-2">{notificacion.mensaje}</span>
 
-      {/* FORMULARIO LATERAL (CREATE / UPDATE) */}
-      {mostrarFormulario && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right">
-            
-            <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-zinc-50">
-              <h3 className="text-lg font-bold text-zinc-900">Crear Nuevo Producto</h3>
-              <button onClick={() => setMostrarFormulario(false)} className="text-zinc-400 hover:text-zinc-900">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 flex-1 overflow-y-auto">
-              <form id="productForm" onSubmit={guardarProducto} className="space-y-5">
-                
-                {/* Zona de Imagen Simulada */}
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">Fotografía</label>
-                  <div className="border-2 border-dashed border-zinc-300 rounded-lg p-6 flex flex-col items-center justify-center text-zinc-500 hover:border-emerald-500 hover:text-emerald-600 transition-colors cursor-pointer bg-zinc-50">
-                    <ImageIcon className="w-8 h-8 mb-2" />
-                    <span className="text-sm">Haz clic para subir una imagen</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">Nombre del producto *</label>
-                  <input required type="text" value={formData.nombre} onChange={e => setFormData({...formData, nombre: e.target.value})} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500" />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700 mb-1">Precio *</label>
-                    <input required type="number" value={formData.precio} onChange={e => setFormData({...formData, precio: e.target.value})} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700 mb-1">Stock Inicial *</label>
-                    <input required type="number" value={formData.stock} onChange={e => setFormData({...formData, stock: e.target.value})} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500" />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">Categoría *</label>
-                  <select required onChange={handleCategoriaChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option value="">Selecciona una categoría</option>
-                    {categoriasDisponibles.map(cat => (
-                      <option key={cat.id} value={cat.id}>{cat.nombre}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* ATRIBUTOS DINÁMICOS */}
-                {categoriaSeleccionada && categoriaSeleccionada.atributos.length > 0 && (
-                  <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-lg space-y-3">
-                    <h4 className="text-xs font-semibold text-emerald-800 uppercase tracking-wide">Especificaciones de {categoriaSeleccionada.nombre}</h4>
-                    {categoriaSeleccionada.atributos.map((attr, idx) => (
-                      <div key={idx}>
-                        <label className="block text-sm font-medium text-zinc-700 mb-1">{attr}</label>
-                        <input 
-                          type="text" 
-                          onChange={(e) => handleAtributoChange(attr, e.target.value)}
-                          className="w-full border border-emerald-200 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-emerald-500" 
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">Descripción corta</label>
-                  <textarea rows="3" value={formData.descripcion} onChange={e => setFormData({...formData, descripcion: e.target.value})} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500"></textarea>
-                </div>
-
-              </form>
-            </div>
-
-            <div className="p-4 border-t border-zinc-200 bg-zinc-50 flex justify-end gap-3">
-              <button type="button" onClick={() => setMostrarFormulario(false)} className="px-4 py-2 text-sm font-medium text-zinc-600 hover:text-zinc-900">Cancelar</button>
-              <button type="submit" form="productForm" className="px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-medium hover:bg-emerald-700">Guardar Producto</button>
-            </div>
-            
-          </div>
+          <button
+            onClick={() => setNotificacion(prev => ({ ...prev, mostrar: false }))}
+            className="text-zinc-400 hover:text-zinc-600 transition-colors ml-auto"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
+      <h2 className="text-2xl font-bold text-zinc-900 mb-6 flex items-center gap-2">
+        <Plus className="w-6 h-6 text-emerald-600" /> Crear Nuevo Producto
+      </h2>
+
+      <form onSubmit={guardarProducto} className="space-y-6">
+
+        {/* INFORMACIÓN BÁSICA */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="md:col-span-3">
+            <label className="block text-sm font-medium text-zinc-700 mb-1">Nombre del producto</label>
+            <input required type="text" name="nombre" value={formData.nombre} onChange={handleInputChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="Ej. Playera Oversize" />
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="block text-sm font-medium text-zinc-700 mb-1">Descripción corta o detalles</label>
+            <textarea name="descripcion" value={formData.descripcion} onChange={handleInputChange} rows="2" className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none resize-none" placeholder="Ej. Tela 100% algodón preencogido, ideal para verano..." />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-sm font-medium text-zinc-700 mb-1">Precio ($)</label>
+            <input required type="number" step="0.01" name="precio" value={formData.precio} onChange={handleInputChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="0.00" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-zinc-700 mb-1">Stock Inicial</label>
+            <input required type="number" name="stock" value={formData.stock} onChange={handleInputChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="0" />
+          </div>
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* CATEGORÍA Y ATRIBUTOS DINÁMICOS */}
+        <div>
+          <label className="block text-sm font-medium text-zinc-700 mb-1">Categoría</label>
+          <select required name="categoria_id" value={formData.categoria_id} onChange={handleCategoryChange} className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none mb-4">
+            <option value="">Selecciona una categoría...</option>
+            {categorias.map(cat => (
+              <option key={cat.id} value={cat.id}>{cat.nombre}</option>
+            ))}
+          </select>
+
+          {/* ATRIBUTOS DINÁMICOS */}
+          {listaAtributos.length > 0 && (
+            <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="col-span-full">
+                <h4 className="text-sm font-semibold text-emerald-800">Atributos de esta categoría:</h4>
+              </div>
+              {listaAtributos.map((attr, index) => (
+                <div key={index}>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1 capitalize">{attr}</label>
+                  <input
+                    type="text"
+                    required
+                    value={atributosDinamicos[attr] || ''}
+                    onChange={(e) => handleAtributoChange(attr, e.target.value)}
+                    placeholder={`Ingresar ${attr}`}
+                    className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* SUBIDA DE IMÁGENES */}
+        <div>
+          <label className="block text-sm font-medium text-zinc-700 mb-1 flex items-center gap-2">
+            <Upload className="w-4 h-4" /> Subir Imágenes
+          </label>
+          <input
+            type="file"
+            multiple
+            accept="image/*"
+            onChange={handleImageSelection}
+            className="w-full border border-zinc-300 rounded-md px-3 py-2 text-sm text-zinc-600 file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
+          />
+          {archivosImagen.length > 0 && (
+            <p className="text-xs text-zinc-500 mt-2">{archivosImagen.length} imagen(es) seleccionada(s)</p>
+          )}
+        </div>
+
+        {/* BOTÓN DE GUARDAR */}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full flex justify-center items-center gap-2 bg-emerald-600 text-white py-3 rounded-md hover:bg-emerald-700 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isSubmitting ? 'Guardando producto y subiendo fotos...' : <><Save className="w-5 h-5" /> Guardar Producto Completo</>}
+        </button>
+
+      </form>
     </div>
   );
 }
